@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Session Compass demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;600&family=JetBrains+Mono:ital,wght@0,400;0,700;1,400&display=swap">
+<link rel="stylesheet" href="../session-compass/docs/assets/compass.css">
+<style>
+  /* Variant C: one view at a time. Everything else dims, the view gets a ring and a label next to it. */
+  html, body { margin: 0; background: #16171c; }
+  #stage { width: 1200px; height: 680px; padding: 18px; box-sizing: border-box; display: flex; position: relative; font-family: "IBM Plex Sans", system-ui, sans-serif; }
+  #window { flex: 1; min-width: 0; background: var(--t-bg); border-radius: 10px; display: flex; overflow: hidden; box-shadow: 0 0 0 1px #33363f; }
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 2ch; font: 14px/1.5 var(--t-mono); color: var(--t-fg); }
+  #transcript { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  #side { flex-shrink: 0; overflow: hidden; position: relative; }
+  /* The pane has the focus after /compass pane, so its key presses show on the pane, not the prompt. */
+  .pane-key { position: absolute; right: 16px; bottom: 16px; margin: 0; font: 700 15px var(--t-mono); background: var(--t-bg); padding: 2px 9px; }
+  #side .t-pane { font-size: 14px; height: 100%; box-sizing: border-box; }
+  .dim { opacity: 0.28; }
+  .ring { outline: 2px solid var(--t-blue); outline-offset: 3px; border-radius: 6px; }
+  .t-pane.ring { outline-offset: -3px; }  /* #side clips anything drawn outside the pane. */
+  #label { position: absolute; max-width: 330px; background: #7aa2f7; color: #16171c; border-radius: 8px; padding: 8px 12px; font-size: 17px; font-weight: 600; line-height: 1.35; box-shadow: 0 6px 20px rgb(0 0 0 / 0.45); }
+  #label code { font: 600 15px var(--t-mono); }
+  #label:empty { display: none; }
+  .caret { display: inline-block; width: 0.6em; height: 1.1em; vertical-align: -0.2em; background: var(--t-fg); opacity: 0.7; }
+  .key { display: inline-block; border: 1px solid var(--t-blue); color: var(--t-blue); border-radius: 4px; padding: 0 6px; margin-left: 8px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="window"><div id="main"><div id="transcript"></div><div id="band"></div><div id="prompt" class="t-prompt"></div></div><div id="side"></div></div>
+  <div id="label"></div>
+</div>
+<script src="../session-compass/docs/assets/views.js"></script>
+<script>
+const C = window.Compass;
+const S = {
+  title: 'Uploader retries', turn: 5, lastTurn: 'Added exponential backoff with full jitter.',
+  steps: [
+    { text: 'Find the S3 upload call sites', status: 'done' },
+    { text: 'Wrap put_object in a retry', status: 'done' },
+    { text: 'Add backoff with jitter', status: 'done' },
+    { text: 'Test with a flaky S3 mock', status: 'doing' },
+  ],
+  decisions: ['Use tenacity, already a dependency', 'Retry only on 5xx and timeouts'],
+  questions: ['Max retries: 3 or 5?'], parked: ['Log upload metrics'],
+};
+const ALL = { done: true, decisions: true, parked: true };
+// focus names the element to ring: band, card or pane. side says where the label sits.
+const SCENES = [
+  { at: 0, focus: 'band', side: 'above', label: 'The band above the prompt always shows the current step.' },
+  { at: 3.0, typing: '/compass' },
+  { at: 3.8, card: true, focus: 'card', side: 'inside', label: '<code>/compass</code> prints the full card. Instant, no model call.' },
+  { at: 7.6, card: true, typing: '/compass pane' },
+  { at: 8.6, card: true, pane: true, focus: 'pane', side: 'left', label: '<code>/compass pane</code> opens a side pane.' },
+  { at: 11.0, card: true, pane: true, focus: 'pane', side: 'left', key: 'a', open: ALL, label: 'Press <code>a</code> to expand every section, or <code>p</code> <code>d</code> <code>k</code> for one.' },
+  { at: 14.4, card: true, pane: true },
+];
+const DURATION = 15.6;
+
+function placeLabel(scene) {
+  const label = document.getElementById('label');
+  label.innerHTML = scene.label || '';
+  if (!scene.focus) return;
+  const stage = document.getElementById('stage').getBoundingClientRect();
+  const box = document.querySelector('.ring').getBoundingClientRect();
+  const size = label.getBoundingClientRect();
+  const spots = {
+    above: [box.right - size.width - stage.left, box.top - size.height - 14 - stage.top],
+    inside: [box.right - size.width - 16 - stage.left, box.top + 24 - stage.top],
+    left: [box.left - size.width - 18 - stage.left, box.top + 40 - stage.top],
+  };
+  const [x, y] = spots[scene.side];
+  label.style.left = `${x}px`;
+  label.style.top = `${y}px`;
+}
+
+function renderAt(t) {
+  let index = 0;
+  SCENES.forEach((scene, i) => { if (t >= scene.at) index = i; });
+  const scene = SCENES[index], since = t - scene.at;
+  const mainCols = scene.pane ? 84 : 128;
+  const cls = name => (!scene.focus ? '' : scene.focus === name ? 'ring' : 'dim');
+  const history = [
+    C.line(C.sp('t-echo', '❯ add backoff with jitter to the retry')), C.SP,
+    C.line(`${C.sp('t-green', '⏺')} ${C.sp('t-b', 'Edit')}(uploader/s3.py) ${C.sp('t-d', '+14 −3')}`),
+    C.line(`${C.sp('t-green', '⏺')} ${C.sp('t-b', 'Bash')}(uv run pytest tests/test_s3.py -q) ${C.sp('t-d', '12 passed')}`),
+    C.line(`⏺ ${S.lastTurn} Tests pass.`), C.SP,
+  ].join('');
+  let html = `<div class="${scene.focus ? 'dim' : ''}">${history}</div>`;
+  if (scene.card) html += `<div class="${scene.focus && scene.focus !== 'card' ? 'dim' : ''}">${C.line(C.sp('t-echo', '❯ /compass'))}</div>` +
+    `<div class="${cls('card')}" style="--cols:${mainCols}">${C.card(S, { cols: mainCols })}</div>${C.SP}`;
+  document.getElementById('transcript').innerHTML = html;
+  document.getElementById('band').innerHTML = `<div class="${cls('band')}">${C.band(S)}</div>`;
+  const typed = scene.typing ? scene.typing.slice(0, Math.floor(since * 22)) : '';
+  const caret = Math.floor(t * 2) % 2 === 0 ? '<span class="caret"></span>' : '';
+  const key = scene.key && since < 0.9 ? `<span class="key pane-key">${scene.key}</span>` : '';
+  const prompt = document.getElementById('prompt');
+  prompt.className = `t-prompt ${scene.focus ? 'dim' : ''}`;
+  prompt.innerHTML = `❯ ${C.esc(typed)}${scene.pane ? '' : caret}`;
+  document.getElementById('side').innerHTML = scene.pane ? `<div class="t-pane ${cls('pane')}" style="--cols:40">${C.pane(S, { cols: 40, open: scene.open || {} })}</div>${key}` : '';
+  placeLabel(scene);
+}
+
+window.DURATION = DURATION;
+window.renderAt = renderAt;
+renderAt(0);
+if (!location.search.includes('record')) {
+  const start = performance.now();
+  const tick = now => { renderAt(((now - start) / 1000) % DURATION); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
