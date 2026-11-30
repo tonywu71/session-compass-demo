@@ -1,11 +1,15 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright==1.55.0"]
+# ///
 """Record demo.html to the mod's docs/assets/demo.gif and demo.mp4, one screenshot per frame.
 
 The page draws with the mod's own renderer, so this repository expects the session-compass
 repository next to it, at ../session-compass. Run from this repository's root:
-    uv run --with playwright==1.55.0 python record.py [page.html] [output.gif]
+    uv run record.py
 
-The MP4 is written next to the GIF. Frames are captured at 2x, so the MP4 stays sharp on
-high-density screens. The GIF, which the README uses, is scaled down to keep it small.
+Frames are captured at 2x, so the MP4 stays sharp on high-density screens. The GIF, which the
+README uses, is scaled down to keep it small.
 """
 
 import shutil
@@ -21,8 +25,15 @@ WIDTH = 1200
 HEIGHT = 720
 ROOT = Path(__file__).resolve().parent
 COMPASS = ROOT.parent / "session-compass"
-PAGE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "demo.html"
-OUTPUT = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else COMPASS / "docs" / "assets" / "demo.gif"
+PAGE = ROOT / "demo.html"
+GIF = COMPASS / "docs" / "assets" / "demo.gif"
+MP4 = GIF.with_suffix(".mp4")
+
+
+def _ffmpeg(frames_dir: Path, *args: str) -> None:
+    """Run ffmpeg on the numbered frames in frames_dir, with args after the input."""
+    pattern = str(frames_dir / "%04d.png")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", pattern, *args], check=True)
 
 
 def _capture_frames(frames_dir: Path) -> int:
@@ -31,6 +42,11 @@ def _capture_frames(frames_dir: Path) -> int:
         page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT}, device_scale_factor=2)
         page.goto(f"{PAGE.as_uri()}?record")
         page.evaluate("document.fonts.ready")
+        # A failed font download still resolves fonts.ready, and the frames silently use a fallback font.
+        if not page.evaluate(
+            "[...document.fonts].some(f => f.family.includes('JetBrains Mono') && f.status === 'loaded')"
+        ):
+            sys.exit("The web fonts did not load: recording needs access to fonts.googleapis.com")
         duration: float = page.evaluate("window.DURATION")
         count = int(duration * FPS)
         for index in range(count):
@@ -42,72 +58,19 @@ def _capture_frames(frames_dir: Path) -> int:
 
 def _encode_gif(frames_dir: Path) -> None:
     # A palette built from all frames keeps the terminal colors exact and the file small.
-    palette = frames_dir / "palette.png"
-    pattern = str(frames_dir / "%04d.png")
+    palette = str(frames_dir / "palette.png")
     scale = f"scale={WIDTH}:-1:flags=lanczos"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-framerate",
-            str(FPS),
-            "-i",
-            pattern,
-            "-vf",
-            f"{scale},palettegen=max_colors=128:stats_mode=full",
-            str(palette),
-        ],
-        check=True,
-    )
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-framerate",
-            str(FPS),
-            "-i",
-            pattern,
-            "-i",
-            str(palette),
-            "-lavfi",
-            f"[0:v]{scale}[x];[x][1:v]paletteuse=dither=none",
-            "-loop",
-            "0",
-            str(OUTPUT),
-        ],
-        check=True,
+    _ffmpeg(frames_dir, "-vf", f"{scale},palettegen=max_colors=128:stats_mode=full", palette)
+    _ffmpeg(
+        frames_dir, "-i", palette, "-lavfi", f"[0:v]{scale}[x];[x][1:v]paletteuse=dither=none", "-loop", "0", str(GIF)
     )
 
 
 def _encode_mp4(frames_dir: Path) -> None:
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-framerate",
-            str(FPS),
-            "-i",
-            str(frames_dir / "%04d.png"),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "slow",
-            "-crf",
-            "20",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-            str(OUTPUT.with_suffix(".mp4")),
-        ],
-        check=True,
+    _ffmpeg(
+        frames_dir,
+        *("-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart"),
+        str(MP4),
     )
 
 
@@ -122,7 +85,7 @@ def main() -> None:
         count = _capture_frames(frames_dir)
         _encode_gif(frames_dir)
         _encode_mp4(frames_dir)
-    for path in (OUTPUT, OUTPUT.with_suffix(".mp4")):
+    for path in (GIF, MP4):
         print(f"Wrote {path}: {count} frames at {FPS} fps, {path.stat().st_size // 1024} KB")
 
 
