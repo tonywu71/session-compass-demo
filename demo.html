@@ -52,7 +52,7 @@ const NONE = { done: false, decisions: false, parked: false };
 // focus names the element to ring: band or pane. labelAt says where the label sits.
 const SCENES = [
   { at: 0, focus: 'band', labelAt: 'above', label: 'The band above the prompt shows the current step, the progress and the session title.' },
-  { at: 3.6, focus: 'band', labelAt: 'above', label: 'Click <code>Pane ›</code>, or press <code>ctrl+x tab</code> then <code>enter</code>, to open the side pane.' },
+  { at: 3.6, focus: 'band', labelAt: 'above', label: 'Click <code>Compass ›</code>, or press <code>ctrl+x tab</code> then <code>enter</code>, to open the side pane.' },
   { at: 7.2, typing: '/compass' },
   { at: 8.0, pane: true, open: ALL, focus: 'pane', labelAt: 'left', label: '<code>/compass</code> opens it too. Every section starts open.' },
   { at: 11.0, pane: true, open: NONE, focus: 'pane', labelAt: 'left', key: 'a', label: 'Press <code>a</code> to fold every section, or <code>p</code> <code>d</code> <code>l</code> for one.' },
